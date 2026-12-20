@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Legend of the Lads</title><link rel="icon" href="lantern.svg">
+<meta name="theme-color" content="#14132c"><meta name="robots" content="noindex">
+<style>
+@font-face{font-family:Game;src:url(Chakra-chakra-petch-latin-700-normal.woff2)}
+*{box-sizing:border-box}
+body{margin:0;background:#101024;color:#fff0ce;min-height:100dvh;display:grid;place-items:center;font:18px Game,monospace}
+body:before{content:'';position:fixed;inset:0;z-index:-1;background:radial-gradient(circle at 50% 25%,#ea704839,transparent 38%),radial-gradient(#ffe7aa88 1px,transparent 1px) 0 0/119px 107px,radial-gradient(#c6aeff66 1px,transparent 1px) 17px 14px/73px 65px,linear-gradient(#0a1130,#312145 56%,#80404a 71%,#241e3b 72%,#13162d)}
+form{width:min(91vw,390px);padding:clamp(20px,6vh,40px) 28px;text-align:center;background:linear-gradient(#30243c,#12152d);border:2px solid #f6be73;box-shadow:inset 0 0 0 4px #120d24,inset 0 0 0 5px #86514c,0 16px 48px #100c29}
+h1 canvas{display:block;width:min(100%,300px);margin:auto;image-rendering:pixelated;filter:drop-shadow(0 4px 5px #120b21)}
+h1{font-size:clamp(22px,5vh,32px);line-height:1.08;text-transform:uppercase;margin:0 0 24px}
+label{display:block;text-align:left;font-size:16px;color:#ffcd85}
+input,button{width:100%;font:inherit;color:inherit;padding:10px;margin:6px 0;background:#100f25;border:2px solid #776185}
+input:focus{outline:2px solid #ffe599}button{background:linear-gradient(#eb8035,#a93421);border-color:#ffbf69;cursor:pointer;text-shadow:1px 2px #692029}
+button:disabled{opacity:.6}output{display:block;font-size:15px;color:#ffd390;margin-top:8px}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:none;background:#101024}
+@media(max-height:475px){form{padding:15px 25px}h1 canvas{width:min(100%,55dvh)}h1{margin:0 0 10px}}
+</style></head><body>
+<form><h1>Legend of the Lads</h1><label for="pass">Game password</label>
+<input id="pass" type="password" required autocomplete="off" autocapitalize="none" spellcheck="false">
+<button>Enter game</button><output role="status" aria-live="polite"></output></form>
+<script src="logo.js"></script>
+<script>
+const form=document.querySelector('form'),field=document.querySelector('input'),btn=document.querySelector('button'),statusBox=document.querySelector('output')
+const motion=matchMedia('(prefers-reduced-motion: reduce)')
+const sheen=drawLadsLogo(document.querySelector('h1'),motion)
+let shimmer
+function shine(){
+ clearTimeout(shimmer)
+ if(!form.isConnected)return
+ const t=performance.now()/1000
+ sheen(t)
+ if(!motion.matches)shimmer=setTimeout(shine,t%7>1.65?(7-t%7)*1000:40)
+}
+motion.addEventListener('change',shine)
+shine()
+async function getBytes(file){
+ const r=await fetch(file)
+ if(!r.ok)throw Error('download')
+ return new Uint8Array(await r.arrayBuffer())
+}
+form.onsubmit=async event=>{
+ event.preventDefault()
+ btn.disabled=true
+ statusBox.textContent='Checking password…'
+ try{
+  if(!crypto.subtle)throw Error('https')
+  const data=await getBytes('journey.dat')
+  const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(field.value),'PBKDF2',false,['deriveKey'])
+  const unlock=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:data.slice(0,16),iterations:600000},material,{name:'AES-GCM',length:256},false,['decrypt'])
+  const decrypt=bytes=>crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},unlock,bytes.slice(12))
+  let manifest
+  try{manifest=JSON.parse(new TextDecoder().decode(await decrypt(data.slice(16))))}
+  catch{statusBox.textContent='Incorrect password. Try again.';field.select();return}
+  field.value=''
+  const art={},list=Object.entries(manifest.images)
+  let count=0
+  statusBox.textContent='Lighting the lanterns…'
+  await Promise.all(list.map(async ([name,file])=>{
+   const bytes=await decrypt(await getBytes(file))
+   art[name]=URL.createObjectURL(new Blob([bytes],{type:'image/webp'}))
+   statusBox.textContent='Loading artwork · '+Math.round(++count/list.length*100)+'%'
+  }))
+  const frame=document.createElement('iframe')
+  frame.title='Legend of the Lads'
+  frame.srcdoc=manifest.html.replaceAll('__GAME_ART__',()=>JSON.stringify(art)).replaceAll('menu-dusk.webp',art['menu-dusk'])
+  document.body.replaceChildren(frame)
+ }catch(e){statusBox.textContent=e.message==='https'?'Open the secure HTTPS link.':'Could not load the game. Check your connection and retry.'}
+ finally{btn.disabled=false}
+}
+</script></body></html>
